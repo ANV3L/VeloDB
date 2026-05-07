@@ -1,0 +1,20 @@
+{
+  "bicycle_id": [
+    "INTEGER",
+    [
+      "NOT NULL"
+    ]
+  ],
+  "component_id": [
+    "INTEGER",
+    [
+      "NOT NULL"
+    ]
+  ],
+  "quantity": [
+    "INTEGER",
+    [
+      "NOT NULL"
+    ]
+  ]
+}

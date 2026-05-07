@@ -1,0 +1,12 @@
+{
+  "id": [
+    "INTEGER",
+    [
+      "PRIMARY KEY"
+    ]
+  ],
+  "cost": [
+    "REAL",
+    []
+  ]
+}

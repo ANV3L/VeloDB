@@ -1,97 +1,120 @@
 import socket
-import struct
 import sys
 import os
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'sql', 'server'))
-from protocol import encode_request, decode_response, recv_all
 
-
-class Client:
-    def __init__(self, host='localhost', port=8888):
+class SimpleClient:
+    def __init__(self, host='127.0.0.1', port=8888):
         self.host = host
         self.port = port
-        self.current_db = None
+        self.sock = None
 
-    def connect_and_send(self, query: str) -> tuple[int, dict]:
-        path = f"/{self.current_db}" if self.current_db else "/"
+    def connect(self) -> bool:
+        try:
+            self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self.sock.connect((self.host, self.port))
+            return True
+        except ConnectionRefusedError:
+            print("Cannot connect to server")
+            self.sock = None
+            return False
+        except Exception as e:
+            print(f"ERROR {e}")
+            self.sock = None
+            return False
+
+    def disconnect(self):
+        if self.sock:
+            self.sock.close()
+            self.sock = None
+
+    def send_query(self, query: str) -> str:
+        if not self.sock:
+            return "No connection with server"
 
         try:
-            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-                sock.connect((self.host, self.port))
-                print(f"[+] Connected to {self.host}:{self.port}")
+            self.sock.send(f"{query}\n".encode('utf-8'))
 
-                request_bytes = encode_request(path, query)
-                print(f"[*] Sending {len(request_bytes)} bytes...")
+            response = ""
+            while True:
+                chunk = self.sock.recv(1).decode('utf-8')
+                if not chunk or chunk == '\n':
+                    break
+                response += chunk
 
-                sock.sendall(request_bytes)
+            return response
 
-                header = recv_all(sock, 12)
-                magic, status, body_len = struct.unpack('>III', header)
-
-                body_bytes = recv_all(sock, body_len)
-                full_response = header + body_bytes
-                status, body = decode_response(full_response)
-
-                return status, body
-
-        except ConnectionRefusedError:
-            return None, {"error": "Cannot connect to server. Is it running?"}
+        except (BrokenPipeError, ConnectionResetError):
+            return "Connection was lost"
         except Exception as e:
-            return None, {"error": str(e)}
+            return f"ERROR {str(e)}"
 
-    def print_response(self, status: int, body: dict):
-        if status is None:
-            print(f"✗ Error: {body.get('error')}")
-            return
-
-        if status == 200 or status == 201:
-            print(f"✓ OK (status {status})")
-            print(f"Response: {body}")
-        else:
-            print(f"✗ Error (status {status})")
-            print(f"Response: {body}")
-
-    def run(self):
-        print("MyDB Client v0.1")
-        print("Commands:")
-        print("  \\c <db_name>  - connect to database")
-        print("  \\q            - quit")
-        print("  <SQL>;        - execute query")
-        print()
+    def read_from_keyboard(self) -> str:
+        lines = []
+        prompt = "velodb> "
 
         while True:
             try:
-                if self.current_db:
-                    prompt = f"mydb ({self.current_db})> "
-                else:
-                    prompt = "mydb> "
+                line = input(prompt).strip()
+            except (KeyboardInterrupt, EOFError):
+                return "\\q;"
 
-                query = input(prompt).strip()
+            if not line and not lines:
+                continue
+
+            lines.append(line)
+
+            if line.endswith(';'):
+                break
+
+            prompt = "      > "
+
+        return " ".join(lines).strip()
+
+    def run(self):
+        print("-" * 12)
+        print("VeloDB Started")
+        print(f"{self.host}:{self.port}")
+        print("-" * 12)
+
+        if not self.connect():
+            return
+
+        print("Connected")
+        print("\nEnter commands ending ';'")
+        print("'\\q;' to quit")
+        print("-" * 12)
+
+        try:
+            while True:
+                query = self.read_from_keyboard()
 
                 if not query:
                     continue
 
-                if query == '\\q':
-                    print("Bye!")
+                if query == "\\q;":
+                    print("Session is ended")
                     break
 
-                if query.startswith('\\c '):
-                    self.current_db = query[3:].strip()
-                    print(f"[*] Switched to database '{self.current_db}'")
-                    continue
+                response = self.send_query(query)
 
-                status, body = self.connect_and_send(query)
-                self.print_response(status, body)
+                if response.startswith("SUCCESS:"):
+                    result = response[8:].strip()
+                    print(f"{result}")
+                elif response.startswith("ERROR:"):
+                    error = response[6:].strip()
+                    print(f"{error}")
+                else:
+                    print(f"{response}")
 
-            except KeyboardInterrupt:
-                print("\nBye!")
-                break
-            except EOFError:
-                print("\nBye!")
-                break
+                print()
+
+        except (KeyboardInterrupt, EOFError):
+            print("Session is ended")
+        finally:
+            self.disconnect()
 
 
 if __name__ == '__main__':
-    client = Client(host='localhost', port=8888)
+    client = SimpleClient()
     client.run()
